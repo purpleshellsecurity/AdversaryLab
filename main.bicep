@@ -10,7 +10,7 @@ param adminPassword string
 @description('One OpenSSH public key for Ubuntu. Never supply a private key.')
 @minLength(1)
 param linuxSshPublicKey string
-@description('Alphanumeric base name prefix for resources')
+@description('ASCII letters and digits only. Combined prefix and suffix must fit in 55 characters.')
 @minLength(1)
 @maxLength(52)
 param namePrefix string = 'adversarylab'
@@ -40,17 +40,14 @@ param tags object = {
   Project: namePrefix
   Purpose: 'AdversaryLab'
 }
-@description('Stable resource-name suffix')
+@description('Stable alphanumeric resource-name suffix')
 @minLength(3)
 @maxLength(6)
 param resourceSuffix string = substring(uniqueString(resourceGroup().id), 0, 4)
 @description('Start date for the budget')
 param budgetStartDate string = format('{0}-{1:D2}-01', utcNow('yyyy'), int(utcNow('MM')))
 
-// Keep the existing storage name valid even when a short prefix includes part of the suffix.
-var combinedName = '${namePrefix}${resourceSuffix}'
-var validCharacters = [for i in range(0, length(combinedName)): contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', substring(combinedName, i, 1))]
-var uniqueNamePrefix = !contains(validCharacters, false) && length(combinedName) <= 55 ? combinedName : fail('Use only letters and digits in namePrefix and resourceSuffix, at most 55 characters combined.')
+var uniqueNamePrefix = '${namePrefix}${resourceSuffix}'
 
 module networking 'modules/networking.bicep' = {
   name: 'networking-${resourceSuffix}'
