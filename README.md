@@ -116,6 +116,7 @@ Linux events are sent to the Log Analytics `Syslog` table.
 | Azure PowerShell (Az) | `Install-Module -Name Az -Repository PSGallery -Force` |
 | VS Code | `winget install -e --id Microsoft.VisualStudioCode` |
 | Git | `winget install Git.Git` |
+| OpenSSH client | Verify that `ssh` and `ssh-keygen` are on your PATH. |
 | Bicep CLI | `winget install -e --id Microsoft.Bicep` |
 
 ### Azure requirements
@@ -145,22 +146,33 @@ cd AdversaryLab
 
 ### 2. Deploy the lab
 
-Generate a unique password for the two lab VMs and save it in your password manager before you deploy. Enter it at the secure prompt. If you already have a `SecureString` from a secret store, pass it with `-AdminPassword` to skip that prompt.
+Generate a unique password for the Windows VM and save it in your password manager before you deploy. Enter it at the secure prompt. If you already have a `SecureString` from a secret store, pass it with `-AdminPassword` to skip that prompt.
+
+Ubuntu accepts SSH keys only. Use an existing OpenSSH public key (Ed25519 or RSA with at least 2048 bits). If you need a new key, run the following in PowerShell 7 on your computer. Choose a passphrase and decline any prompt to overwrite an existing key.
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$HOME/.ssh" | Out-Null
+ssh-keygen -t ed25519 -f "$HOME/.ssh/adversarylab"
+```
+
+Keep the private key on your computer. Pass only the **.pub** file path to the deployer. Omit `-LinuxSshPublicKeyPath` to enter that path when prompted. Direct Bicep deployments require `linuxSshPublicKey` (the single-line public key text). This change targets fresh labs. Existing Ubuntu VMs may require recreation. Verify key access before retiring any existing login method.
 
 In PowerShell 7, confirm your Azure context and review the subscription and resource group before approving changes. The deployment creates billable resources.
 
 ```powershell
 Connect-AzAccount -Tenant '<TENANT_ID>' -Subscription '<SUBSCRIPTION_ID>'
 Get-AzContext
-./adversary_lab_deploy.ps1
+./adversary_lab_deploy.ps1 -LinuxSshPublicKeyPath "$HOME/.ssh/adversarylab.pub"
 ```
 
-The deployment script prompts for:
+The default prefix remains `adversarylab` followed immediately by a stable four-character suffix. For a custom `-NamePrefix`, use one or more ASCII letters or digits. A pinned `-ResourceSuffix` takes 3–6 letters or digits. Together they can contain up to 55 characters. The deployer rejects invalid names before creating the resource group.
+
+The deployment script prompts for any missing inputs:
 
 - Resource group
 - Azure region
 - Subscription ID
-- Administrator username/password
+- Administrator username, Linux SSH public key path and Windows password
 - Public IP allowed through the NSG
 - Optional notification email
 
@@ -190,7 +202,7 @@ mstsc /v:<WINDOWS_PUBLIC_IP>
 ### Linux
 
 ```bash
-ssh <ADMIN_USERNAME>@<LINUX_PUBLIC_IP>
+ssh -i "$HOME/.ssh/adversarylab" <ADMIN_USERNAME>@<LINUX_PUBLIC_IP>
 ```
 
 ## Windows Blue Team Setup
@@ -426,6 +438,8 @@ Use the Azure Pricing Calculator for current pricing rather than relying on a st
 
 - RDP and SSH are restricted to the public IP supplied during deployment
 - Both VMs use system-assigned managed identities
+- The flow log storage firewall denies unmatched network traffic. It allows the trusted Azure services exception for Network Watcher. This exception covers other trusted services too. The RDP/SSH IP is not added to the storage firewall. Direct blob browsing from your laptop can therefore fail even with a valid identity.
+- After deployment, generate network traffic and verify fresh flow logs and Traffic Analytics data. Verify that a client outside the firewall cannot read blobs using otherwise valid authorization.
 - Both endpoints have public IP addresses for lab accessibility
 - This is a security testing environment, not a production reference architecture
 - Offensive tooling should only be installed and used in environments you own or are explicitly authorized to test

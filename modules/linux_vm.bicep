@@ -4,8 +4,8 @@ param location string
 param tags object = {}
 param namePrefix string
 param adminUsername string
-@secure()
-param adminPassword string
+@minLength(1)
+param linuxSshPublicKey string
 param vmSize string
 param subnetId string
 param publicIpId string
@@ -54,9 +54,16 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
     osProfile: {
       computerName: computerName
       adminUsername: adminUsername
-      adminPassword: adminPassword
       linuxConfiguration: {
-        disablePasswordAuthentication: false
+        disablePasswordAuthentication: true
+        ssh: {
+          publicKeys: [
+            {
+              path: '/home/${adminUsername}/.ssh/authorized_keys'
+              keyData: linuxSshPublicKey
+            }
+          ]
+        }
         provisionVMAgent: true
         patchSettings: {
           patchMode: 'ImageDefault'

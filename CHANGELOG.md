@@ -8,7 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- The deployer now prompts for a VM password or accepts a supplied `SecureString`. It no longer generates a password or saves `credentials.txt`. Save the password before starting the deployment.
+- Ubuntu now requires an SSH public key. Pass a local `.pub` path to `-LinuxSshPublicKeyPath` or supply the path at the prompt. Direct Bicep callers must provide `linuxSshPublicKey`.
+- The flow log storage account denies network access by default and allows trusted Azure services.
+- Validate custom prefixes and suffixes before deployment. Valid inputs retain their existing resource names.
+- The deployer now prompts for a Windows VM password or accepts a supplied `SecureString`. It no longer generates a password or saves `credentials.txt`. Save the password before starting the deployment.
 
 ### Added
 - The main Bicep template returns `nsgName` and `nsgId`. The PowerShell deployment summary prints both values for lab setup.

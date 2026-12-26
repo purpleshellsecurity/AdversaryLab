@@ -6,8 +6,11 @@
     Agent/DCR configuration, Azure Activity logging, VNet flow logs, budget and
     auto-shutdown resources. Host telemetry is validated for both endpoints.
 .PARAMETER AdminPassword
-    SecureString shared by the two lab VMs. If omitted, the script prompts
+    Windows administrator SecureString. If omitted, the script prompts
     for a password. Save it in your password manager before deployment.
+.PARAMETER LinuxSshPublicKeyPath
+    Path to an OpenSSH .pub file for the Ubuntu administrator. If omitted,
+    the script prompts for the path. Keep the private key on your device.
 #>
 
 [CmdletBinding()]
@@ -33,7 +36,8 @@ param(
     [int]$NotificationMinutesBefore = 15,
     [bool]$EnableFlowLogs = $true,
     [switch]$SkipTelemetryCheck,
-    [int]$TelemetryTimeoutMinutes = 15
+    [int]$TelemetryTimeoutMinutes = 15,
+    [string]$LinuxSshPublicKeyPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,16 +57,62 @@ function Read-AdminUsername { param([string]$Prompt);while($true){$value=(Read-H
 function Read-RequiredValue { param([string]$Prompt,[string]$FieldName);while($true){$value=(Read-Host $Prompt).Trim();if(-not[string]::IsNullOrWhiteSpace($value)){return $value};Write-ColoredOutput "$FieldName cannot be blank." 'Yellow'} }
 function Get-PublicIPAddress { try{$ip=(Invoke-RestMethod -Uri 'https://api.ipify.org' -TimeoutSec 10).Trim();if(Test-IPv4Address $ip){return $ip};throw 'Invalid IP format'}catch{Write-ColoredOutput 'Could not auto-detect IP.' 'Yellow';return $null} }
 
+function Assert-LabResourceName {
+    param([string]$Prefix, [string]$Suffix)
+    if ($Prefix -cnotmatch '\A[A-Za-z0-9]+\z') {
+        throw 'NamePrefix must contain only ASCII letters and digits.'
+    }
+    if ($Suffix -and $Suffix -cnotmatch '\A[A-Za-z0-9]{3,6}\z') {
+        throw 'ResourceSuffix must contain 3 to 6 ASCII letters or digits.'
+    }
+    # Leave room for "-linux-vm" within the 64-character VM resource name.
+    $suffixLength = if ($Suffix) { $Suffix.Length } else { 4 }
+    if ($Prefix.Length + $suffixLength -gt 55) {
+        throw 'NamePrefix and ResourceSuffix cannot exceed 55 characters combined.'
+    }
+}
+
+function Read-LabSshPublicKey {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path) -or $Path -notlike '*.pub') {
+        throw 'Provide the path to an OpenSSH public key ending in .pub.'
+    }
+    $file = Get-Item -LiteralPath $Path -ErrorAction Stop
+    if ($file -isnot [System.IO.FileInfo] -or $file.Length -gt 16384) {
+        throw 'Expected a single OpenSSH public key file.'
+    }
+    $line = [System.IO.File]::ReadAllText($file.FullName).Trim()
+    if ($line -cnotmatch '\A(ssh-ed25519|ssh-rsa)[ \t]+([A-Za-z0-9+/]+={0,2})(?:[ \t]+[^\r\n]*)?\z') {
+        throw 'Expected one Ed25519 or RSA public key in OpenSSH format.'
+    }
+    # Validate the same key we send. Drop the optional comment (often an email).
+    $key = "$($Matches[1]) $($Matches[2])"
+    $keygen = Get-Command ssh-keygen -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $fingerprint = $key | & $keygen.Source -l -f - 2>$null
+    if ($LASTEXITCODE -ne 0 -or $fingerprint -notmatch '^(\d+)\s') {
+        throw 'OpenSSH rejected the public key.'
+    }
+    if ($key.StartsWith('ssh-rsa ') -and [int]$Matches[1] -lt 2048) {
+        throw 'Use an RSA key of at least 2048 bits or an Ed25519 key.'
+    }
+    Write-Host "Linux SSH public key fingerprint: $fingerprint"
+    return $key
+}
+
 function Get-InteractiveParameters {
     Write-Host "`n=== Adversary Lab Deployer ===" -ForegroundColor Cyan
     if([string]::IsNullOrWhiteSpace($ResourceGroupName)){$ResourceGroupName=Read-ResourceGroupName 'Enter Resource Group name (e.g., adversary-lab-rg)'}elseif(-not(Test-ResourceGroupName $ResourceGroupName)){throw "Invalid ResourceGroupName value: $ResourceGroupName"}
     if([string]::IsNullOrWhiteSpace($Location)){$Location=Read-RequiredValue 'Enter Azure region (e.g., eastus)' 'Azure region'}
     if([string]::IsNullOrWhiteSpace($SubscriptionId)){$SubscriptionId=Read-SubscriptionId 'Enter Azure Subscription ID'}elseif(-not(Test-SubscriptionId $SubscriptionId)){throw "Invalid SubscriptionId value: $SubscriptionId"}
     if([string]::IsNullOrWhiteSpace($AdminUsername)){$AdminUsername=Read-AdminUsername 'Enter VM administrator username'}elseif(-not(Test-AdminUsername $AdminUsername)){throw "Invalid AdminUsername value: $AdminUsername"}
+    if ([string]::IsNullOrWhiteSpace($LinuxSshPublicKeyPath)) {
+        $LinuxSshPublicKeyPath = Read-RequiredValue 'Path to your Linux SSH public key (.pub)' 'Public key path'
+    }
+    $linuxKey = Read-LabSshPublicKey -Path $LinuxSshPublicKeyPath
     if ($null -eq $AdminPassword -or $AdminPassword.Length -eq 0) {
-        $AdminPassword = Read-Host 'Enter the unique lab password saved in your password manager' -AsSecureString
+        $AdminPassword = Read-Host 'Enter the unique Windows lab password saved in your password manager' -AsSecureString
         if ($null -eq $AdminPassword -or $AdminPassword.Length -eq 0) {
-            throw 'A VM administrator password is required.'
+            throw 'A Windows administrator password is required.'
         }
     }
     if([string]::IsNullOrWhiteSpace($MyIP)){Write-ColoredOutput 'Detecting your public IP...' 'Yellow';$detectedIP=Get-PublicIPAddress;if($detectedIP){Write-ColoredOutput "Detected IP: $detectedIP" 'Green';if(Read-YesNo 'Use this IP for RDP and SSH access? (y/n)'){$MyIP=$detectedIP}else{$MyIP=Read-IPv4Address 'Enter your public IP address'}}else{$MyIP=Read-IPv4Address 'Enter your public IP address'}}elseif(-not(Test-IPv4Address $MyIP)){throw "Invalid MyIP value: $MyIP"}
@@ -71,7 +121,7 @@ function Get-InteractiveParameters {
     Write-Host "Subscription: $SubscriptionId"
     Write-Host "Resource Group: $ResourceGroupName";Write-Host "Location: $Location";Write-Host "Admin Username: $AdminUsername";Write-Host 'Endpoints:';Write-Host "  Windows 11: $VmSize (RDP)";Write-Host "  Ubuntu 24.04 LTS: $LinuxVmSize (SSH)";Write-Host "Allowed Public IP: $MyIP";Write-Host "Auto-shutdown: $(if($EnableAutoShutdown){"Enabled at $ShutdownTime ($ShutdownTimeZone)"}else{'Disabled'})";Write-Host "Shutdown/Budget Email: $(if($EnableShutdownNotificationEmails){$NotificationEmail}else{'Disabled'})";Write-Host "Azure Activity Logs: $(if($EnableAzureActivity){'Enabled'}else{'Disabled'})";Write-Host "VNet Flow Logs: $(if($EnableFlowLogs){'Enabled'}else{'Disabled'})";Write-Host "Telemetry Validation: $(if($SkipTelemetryCheck){'Skipped'}else{"Enabled ($TelemetryTimeoutMinutes min timeout)"})"
     if(-not(Read-YesNo "`nProceed with deployment? (y/n)")){Write-ColoredOutput 'Deployment cancelled.' 'Yellow';exit 0}
-    return @{ResourceGroupName=$ResourceGroupName;Location=$Location;SubscriptionId=$SubscriptionId;AdminUsername=$AdminUsername;AdminPassword=$AdminPassword;MyIP=$MyIP;namePrefix=$namePrefix;VmSize=$VmSize;LinuxVmSize=$LinuxVmSize;RetentionInDays=$RetentionInDays;EnableAzureActivity=$EnableAzureActivity;EnableAutoShutdown=$EnableAutoShutdown;ShutdownTime=$ShutdownTime;ShutdownTimeZone=$ShutdownTimeZone;EnableShutdownNotificationEmails=$EnableShutdownNotificationEmails;NotificationEmail=$NotificationEmail;NotificationMinutesBefore=$NotificationMinutesBefore;EnableFlowLogs=$EnableFlowLogs}
+    return @{ResourceGroupName=$ResourceGroupName;Location=$Location;SubscriptionId=$SubscriptionId;AdminUsername=$AdminUsername;AdminPassword=$AdminPassword;LinuxSshPublicKey=$linuxKey;MyIP=$MyIP;namePrefix=$namePrefix;VmSize=$VmSize;LinuxVmSize=$LinuxVmSize;RetentionInDays=$RetentionInDays;EnableAzureActivity=$EnableAzureActivity;EnableAutoShutdown=$EnableAutoShutdown;ShutdownTime=$ShutdownTime;ShutdownTimeZone=$ShutdownTimeZone;EnableShutdownNotificationEmails=$EnableShutdownNotificationEmails;NotificationEmail=$NotificationEmail;NotificationMinutesBefore=$NotificationMinutesBefore;EnableFlowLogs=$EnableFlowLogs}
 }
 
 function Initialize-AzureContext { param([string]$SubscriptionId);$context=Get-AzContext;if($null -eq $context -or $ForceLogin){Write-ColoredOutput 'Connecting to Azure...' 'Yellow';Connect-AzAccount|Out-Null};if((Get-AzContext).Subscription.Id -ne $SubscriptionId){Write-ColoredOutput 'Setting subscription context...' 'Yellow';Set-AzContext -SubscriptionId $SubscriptionId|Out-Null};$currentContext=Get-AzContext;Write-ColoredOutput "`n=== Deploying Adversary Lab ===" 'Cyan';Write-ColoredOutput "Using subscription: $($currentContext.Subscription.Name)" 'Green' }
@@ -278,9 +328,10 @@ function Invoke-MainInfrastructureDeployment {
 }
 
 try{
+    Assert-LabResourceName -Prefix $namePrefix -Suffix $ResourceSuffix
     Write-ColoredOutput 'Starting Adversary Lab deployment...' 'Green';if(-not(Test-AzurePowerShell)){throw 'Azure PowerShell module not found. Install with: Install-Module -Name Az'};$params=Get-InteractiveParameters;Initialize-AzureContext -SubscriptionId $params.SubscriptionId;Test-AzurePermissions -ResourceGroupName $params.ResourceGroupName -Location $params.Location;if($params.EnableFlowLogs){Test-NetworkWatcher -Location $params.Location}
     $mainTemplate=Join-Path $PSScriptRoot 'main.bicep';$subscriptionTemplate=Join-Path $PSScriptRoot 'main_subscription.bicep';Write-ColoredOutput 'Checking Bicep templates...' 'Yellow';if(-not(Test-Path $mainTemplate)){throw 'main.bicep not found in script directory'};if(-not(Test-Path $subscriptionTemplate)){throw 'main_subscription.bicep not found in script directory'};Write-ColoredOutput 'Bicep templates found.' 'Green'
-    Write-ColoredOutput 'Deploying main infrastructure...' 'Yellow';$deploymentParams=@{ResourceGroupName=$params.ResourceGroupName;TemplateFile=$mainTemplate;namePrefix=$params.namePrefix;location=$params.Location;adminUsername=$params.AdminUsername;adminPassword=$params.AdminPassword;myIP=$params.MyIP;vmSize=$params.VmSize;linuxVmSize=$params.LinuxVmSize;retentionInDays=$params.RetentionInDays;enableAutoShutdown=$params.EnableAutoShutdown;shutdownTime=$params.ShutdownTime;shutdownTimeZone=$params.ShutdownTimeZone;enableShutdownNotificationEmails=$params.EnableShutdownNotificationEmails;notificationEmail=$params.NotificationEmail;notificationMinutesBefore=$params.NotificationMinutesBefore};if(-not[string]::IsNullOrWhiteSpace($ResourceSuffix)){$deploymentParams['resourceSuffix']=$ResourceSuffix;Write-ColoredOutput "Using pinned resource suffix: $ResourceSuffix" 'Yellow'};$deployment=Invoke-MainInfrastructureDeployment -DeploymentParams $deploymentParams;Write-ColoredOutput 'Infrastructure deployment completed!' 'Green'
+    Write-ColoredOutput 'Deploying main infrastructure...' 'Yellow';$deploymentParams=@{ResourceGroupName=$params.ResourceGroupName;TemplateFile=$mainTemplate;namePrefix=$params.namePrefix;location=$params.Location;adminUsername=$params.AdminUsername;adminPassword=$params.AdminPassword;linuxSshPublicKey=$params.LinuxSshPublicKey;myIP=$params.MyIP;vmSize=$params.VmSize;linuxVmSize=$params.LinuxVmSize;retentionInDays=$params.RetentionInDays;enableAutoShutdown=$params.EnableAutoShutdown;shutdownTime=$params.ShutdownTime;shutdownTimeZone=$params.ShutdownTimeZone;enableShutdownNotificationEmails=$params.EnableShutdownNotificationEmails;notificationEmail=$params.NotificationEmail;notificationMinutesBefore=$params.NotificationMinutesBefore};if(-not[string]::IsNullOrWhiteSpace($ResourceSuffix)){$deploymentParams['resourceSuffix']=$ResourceSuffix;Write-ColoredOutput "Using pinned resource suffix: $ResourceSuffix" 'Yellow'};$deployment=Invoke-MainInfrastructureDeployment -DeploymentParams $deploymentParams;Write-ColoredOutput 'Infrastructure deployment completed!' 'Green'
     if($params.EnableAzureActivity){Write-ColoredOutput 'Deploying Azure Activity logs...' 'Yellow';$subParams=@{resourceGroupName=$params.ResourceGroupName;workspaceName=$deployment.Outputs['workspaceName'].Value;enableAzureActivity=$true};$null=New-AzSubscriptionDeployment -Location $params.Location -TemplateFile $subscriptionTemplate -TemplateParameterObject $subParams -ErrorAction Stop;Write-ColoredOutput 'Activity logs deployment completed!' 'Green'}
     if($params.EnableFlowLogs){Write-ColoredOutput 'Deploying VNet Flow Logs...' 'Yellow';$flowTemplate=Join-Path $PSScriptRoot 'modules/network_monitoring.bicep';$flowParams=@{location=$params.Location;vnetResourceId=$deployment.Outputs['vnetResourceId'].Value;storageAccountId=$deployment.Outputs['storageAccountResourceId'].Value;workspaceResourceId=$deployment.Outputs['workspaceResourceId'].Value;retentionDays=$params.RetentionInDays;tags=@{Environment='Development';Project=$params.namePrefix;Purpose='AdversaryLab'}};$null=New-AzSubscriptionDeployment -Location $params.Location -TemplateFile $flowTemplate -TemplateParameterObject $flowParams -ErrorAction Stop;Write-ColoredOutput 'VNet Flow Logs deployment completed!' 'Green'}
     $telemetry=$null;if(-not $SkipTelemetryCheck){$telemetry=Test-LabTelemetry -ResourceGroupName $params.ResourceGroupName -WindowsVmName $deployment.Outputs['vmName'].Value -LinuxVmName $deployment.Outputs['linuxVmName'].Value -WindowsVmResourceId $deployment.Outputs['vmResourceId'].Value -LinuxVmResourceId $deployment.Outputs['linuxVmResourceId'].Value -WorkspaceCustomerId $deployment.Outputs['workspaceCustomerId'].Value -CheckActivityLogs $params.EnableAzureActivity -TimeoutMinutes $TelemetryTimeoutMinutes}
@@ -344,6 +395,8 @@ try{
 
     Write-ColoredOutput "Windows RDP: mstsc /v:$($deployment.Outputs['vmPublicIP'].Value)" 'Cyan'
     Write-ColoredOutput "Linux SSH: ssh $($params.AdminUsername)@$($deployment.Outputs['linuxVmPublicIP'].Value)" 'Cyan'
+
+    Write-ColoredOutput 'For a non-default SSH key, use ssh -i with the matching private key on your client.' 'Cyan'
 
     if ($telemetryHasFailure) { exit 2 }
 
