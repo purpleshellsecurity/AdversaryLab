@@ -1,6 +1,7 @@
-AdversaryLab v4.0.0
+AdversaryLab
 
-Extract the entire archive into a new folder. Open README.md and read
+Start in your local Git clone. Record the commit ID with git rev-parse HEAD.
+Open README.md and read
 Prerequisites, Cost Controls and Cleanup before deploying billable resources.
 If you have a v3 lab, read docs/v4.md first. Keep your old access until you
 have verified both new logins.
@@ -14,4 +15,4 @@ Review the subscription, public IP, resource group and SSH fingerprint
 before confirming. Verify each source in the new workspace. When finished,
 follow Cleanup, including settings outside the lab group.
 
-https://github.com/purpleshellsecurity/AdversaryLab/releases/tag/v4.0.0
+https://github.com/purpleshellsecurity/AdversaryLab
