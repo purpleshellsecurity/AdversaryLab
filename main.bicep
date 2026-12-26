@@ -4,10 +4,15 @@ targetScope = 'resourceGroup'
 param location string = resourceGroup().location
 @description('Admin username for the VMs')
 param adminUsername string
-@description('Admin password for the VMs')
+@description('Windows administrator password')
 @secure()
 param adminPassword string
-@description('Base name prefix for resources')
+@description('One OpenSSH public key for Ubuntu. Never supply a private key.')
+@minLength(1)
+param linuxSshPublicKey string
+@description('ASCII letters and digits only. Combined prefix and suffix must fit in 55 characters.')
+@minLength(1)
+@maxLength(52)
 param namePrefix string = 'adversarylab'
 @description('Windows VM size')
 param vmSize string = 'Standard_D2s_v4'
@@ -35,7 +40,7 @@ param tags object = {
   Project: namePrefix
   Purpose: 'AdversaryLab'
 }
-@description('Stable resource-name suffix')
+@description('Stable alphanumeric resource-name suffix')
 @minLength(3)
 @maxLength(6)
 param resourceSuffix string = substring(uniqueString(resourceGroup().id), 0, 4)
@@ -99,7 +104,7 @@ module linuxVm 'modules/linux_vm.bicep' = {
     location: location
     namePrefix: uniqueNamePrefix
     adminUsername: adminUsername
-    adminPassword: adminPassword
+    linuxSshPublicKey: linuxSshPublicKey
     vmSize: linuxVmSize
     subnetId: networking.outputs.subnetId
     publicIpId: networking.outputs.linuxPublicIpId
@@ -172,6 +177,8 @@ output uniqueNamePrefix string = uniqueNamePrefix
 output vnetId string = networking.outputs.vnetId
 output vnetResourceId string = networking.outputs.vnetResourceId
 output vnetName string = networking.outputs.vnetName
+output nsgId string = networking.outputs.nsgId
+output nsgName string = networking.outputs.nsgName
 output workspaceName string = logAnalytics.outputs.workspaceName
 output workspaceCustomerId string = logAnalytics.outputs.workspaceCustomerId
 output workspaceResourceId string = logAnalytics.outputs.workspaceResourceId

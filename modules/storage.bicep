@@ -41,7 +41,11 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2024-01-01' = {
     minimumTlsVersion: 'TLS1_2'
     supportsHttpsTrafficOnly: true
     networkAcls: {
-      defaultAction: 'Allow'
+      // Allow trusted services such as Network Watcher to deliver flow logs.
+      defaultAction: 'Deny'
+      bypass: 'AzureServices'
+      ipRules: []
+      virtualNetworkRules: []
     }
   }
   tags: union(tags, { Purpose: 'FlowLogs' })

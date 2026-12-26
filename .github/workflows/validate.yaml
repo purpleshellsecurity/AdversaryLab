@@ -34,6 +34,10 @@ jobs:
             az bicep build --file "$f"
           done
 
+      - name: Test deployment inputs and compiled resource settings
+        shell: pwsh
+        run: ./tests/Test-DeploymentInputs.ps1
+
   powershell-lint:
     runs-on: ubuntu-latest
     steps:

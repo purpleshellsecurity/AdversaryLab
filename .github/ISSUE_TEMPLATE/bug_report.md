@@ -22,17 +22,18 @@ What actually happened.
 ## Environment
 - **OS:** (e.g., Windows 11, macOS)
 - **PowerShell Version:** (run `$PSVersionTable.PSVersion`)
-- **Azure CLI Version:** (run `az --version`)
-- **Bicep Version:** (run `az bicep version`)
+- **Release tag or commit and package source:**
+- **Az module:** `Get-Module Az -ListAvailable | Select-Object Name, Version`
+- **Bicep Version:** (run `bicep --version`)
 - **Azure Region:** (Ex: eastus)
 
 ## Error Output
 ```
-Paste any error messages here
+Provide the deployment stage, UTC time and sanitized error code.
 ```
 
 ## Screenshots
-If applicable, add screenshots.
+Redact secrets, account details, resource IDs and IP addresses from screenshots and output. Never attach private keys or credentials files.
 
 ## Additional Context
 Any other relevant information.
