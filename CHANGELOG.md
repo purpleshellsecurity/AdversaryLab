@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The deployer now prompts for a VM password or accepts a supplied `SecureString`. It no longer generates a password or saves `credentials.txt`. Save the password before starting the deployment.
+
+### Added
+- The main Bicep template returns `nsgName` and `nsgId`. The PowerShell deployment summary prints both values for lab setup.
+
 ## [3.0.1] - 2026-10-07
 
 ### Added
