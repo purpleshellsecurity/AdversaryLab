@@ -176,4 +176,4 @@ Remove-Variable preview
 - [ ] Follow the [quick start](README.md#quick-start) in an isolated subscription. Verify both logins, NSG outputs, the storage firewall, scoped telemetry and cleanup. Separate pending or untested results from passes.
 - [ ] Check links and examples, update [CHANGELOG.md](CHANGELOG.md) and flag incompatible changes. Exclude secrets and private test results.
 - [ ] After merge, verify main CI and target the tested commit when creating a release. The validation workflow does not publish tags.
-- [ ] Extract the tagged source archive in an empty directory. Confirm the PowerShell entry point, both templates, all modules and optional scripts are present. Test any separate course package against the same revision.
+- [ ] Follow the Quick Start from a fresh clone. Record the commit and verify the entry point, both templates, all modules and guest scripts. Compare the documented steps with the student lesson.

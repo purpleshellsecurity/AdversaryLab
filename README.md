@@ -1,4 +1,4 @@
-# AdversaryLab v4.0.0 | Azure detection engineering
+# AdversaryLab | Azure detection engineering
 
 Deploy Windows 11 Pro and Ubuntu 24.04 LTS into a dedicated Azure lab. Both endpoints send telemetry to one Log Analytics workspace with Microsoft Sentinel enabled. The default deployment also exports the subscription Activity Log and enables VNet flow logs with Traffic Analytics.
 
@@ -82,7 +82,7 @@ Run PowerShell 7 on the computer you will use for SSH and RDP. The installation 
 |---|---|
 | PowerShell 7 | `winget install --id Microsoft.PowerShell --source winget` |
 | Azure PowerShell (Az) | `Install-Module -Name Az -Repository PSGallery -Force` |
-| Git (only for cloning) | `winget install Git.Git` |
+| Git | `winget install Git.Git` |
 | OpenSSH client | Verify that `ssh` and `ssh-keygen` are on your PATH. |
 | Bicep CLI | `winget install -e --id Microsoft.Bicep` |
 
@@ -104,16 +104,17 @@ Run PowerShell 7 on the computer you will use for SSH and RDP. The installation 
 
 ### 1. Get the deployment files
 
-Download **Source code (zip)** from the [v4.0.0 release](https://github.com/purpleshellsecurity/AdversaryLab/releases/tag/v4.0.0) and extract the entire folder. Open PowerShell in the folder containing the script and templates. A course-only ZIP may omit optional scripts. Use the full release for those sections.
-
-Alternatively, clone the release tag.
+Open PowerShell 7 in a directory outside your portfolio. Clone the public repository into a new folder. If you already cloned it for Module 02, open that folder and run `git rev-parse HEAD` instead of cloning it again.
 
 ```powershell
-git clone --branch v4.0.0 --depth 1 https://github.com/purpleshellsecurity/AdversaryLab.git
-Set-Location AdversaryLab
+Get-Command git -ErrorAction Stop
+git clone https://github.com/purpleshellsecurity/AdversaryLab.git
+if ($LASTEXITCODE -ne 0) { throw "Clone failed. Check Git and use a new folder." }
+Set-Location ./AdversaryLab -ErrorAction Stop
+git rev-parse HEAD
 ```
 
-Check the files and commands before spending anything.
+Record the commit ID in your lab notes so you can identify the exact code you deployed. Check the files and commands before spending anything.
 
 ```powershell
 Get-Command ssh, ssh-keygen, bicep, Connect-AzAccount, New-AzResourceGroupDeployment -ErrorAction Stop
@@ -121,7 +122,7 @@ Get-Item ./main.bicep, ./main_subscription.bicep, ./modules/network_monitoring.b
 Get-Command ./adversary_lab_deploy.ps1 -Syntax
 ```
 
-Stop if the syntax lacks `-LinuxSshPublicKeyPath`. Extract v4 into an empty folder.
+Stop if the syntax lacks `-LinuxSshPublicKeyPath`. Check the repository location and revision before deploying.
 
 ### 2. Deploy the lab
 
@@ -198,7 +199,7 @@ A local passphrase unlocks the private key. Ubuntu account passwords are disable
 
 ## Windows Blue Team Setup
 
-For these optional steps, copy the release's `scripts` folder to the Windows guest and open an elevated PowerShell session in its parent directory. Review the scripts before running them.
+For these optional steps, copy the `scripts` folder from your clone to the Windows guest and open an elevated PowerShell session in its parent directory. Review the scripts before running them.
 
 `AdversaryLab-BlueTeam.ps1` manages:
 
@@ -271,7 +272,7 @@ Do not treat this condition as an Azure Monitor or DCR failure. Verify Sysmon lo
 
 The Linux installer supports Ubuntu 24.04 and 22.04. Ubuntu 24.04 is the validated lab image.
 
-Run `scripts/Install-SysmonLinux.sh` on the Linux VM as root. The Azure Run Command example runs from the extracted release on your signed-in workstation.
+Run `scripts/Install-SysmonLinux.sh` on the Linux VM as root. The Azure Run Command example runs from the cloned repository on your signed-in workstation.
 
 Example through Azure Run Command:
 
@@ -376,6 +377,8 @@ Syslog
 
 ### Azure Activity
 
+[Activity Log events](https://learn.microsoft.com/azure/azure-monitor/logs/data-ingestion-time) usually appear within 3–20 minutes. A [new diagnostic setting](https://learn.microsoft.com/azure/azure-monitor/data-collection/diagnostic-settings) may take up to 90 minutes to start forwarding data. Widen the query and time picker if your test falls outside the last hour.
+
 ```kusto
 AzureActivity
 | where TimeGenerated > ago(1h)
@@ -421,7 +424,7 @@ A missing table or empty result leaves delivery unverified. Check the [Traffic A
 
 ## Entra ID Logs
 
-Entra ID logs are not automatically configured by the resource-group deployment.
+Configure Microsoft Entra diagnostic settings separately. [Initial delivery](https://learn.microsoft.com/entra/identity/monitoring-health/howto-configure-diagnostic-settings) can take up to three days after you configure the export. Verify the category and target workspace before waiting.
 
 To add them manually:
 
