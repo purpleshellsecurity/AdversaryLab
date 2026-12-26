@@ -49,8 +49,8 @@ param budgetStartDate string = format('{0}-{1:D2}-01', utcNow('yyyy'), int(utcNo
 
 // Keep the existing storage name valid even when a short prefix includes part of the suffix.
 var combinedName = '${namePrefix}${resourceSuffix}'
-var invalidCharacters = filter(range(0, length(combinedName)), i => !contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', substring(combinedName, i, 1)))
-var uniqueNamePrefix = empty(invalidCharacters) && length(combinedName) <= 55 ? combinedName : fail('Use only letters and digits in namePrefix and resourceSuffix, at most 55 characters combined.')
+var validCharacters = [for i in range(0, length(combinedName)): contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', substring(combinedName, i, 1))]
+var uniqueNamePrefix = !contains(validCharacters, false) && length(combinedName) <= 55 ? combinedName : fail('Use only letters and digits in namePrefix and resourceSuffix, at most 55 characters combined.')
 
 module networking 'modules/networking.bicep' = {
   name: 'networking-${resourceSuffix}'
