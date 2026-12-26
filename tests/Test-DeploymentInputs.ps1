@@ -64,3 +64,8 @@ $acl = ($storage.resources | Where-Object type -eq 'Microsoft.Storage/storageAcc
 if ($acl.defaultAction -ne 'Deny' -or $acl.bypass -ne 'AzureServices' -or $acl.ipRules.Count -or $acl.virtualNetworkRules.Count) {
     throw 'Unexpected flow log storage firewall configuration.'
 }
+
+# The malformed-key test intentionally leaves ssh-keygen with a nonzero exit
+# code. Report the assertions' outcome to the Actions PowerShell wrapper.
+Write-Output 'Deployment input, SSH profile and storage firewall checks passed.'
+exit 0
