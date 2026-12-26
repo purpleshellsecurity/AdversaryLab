@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-25
+
+**Breaking changes.** Follow the [v4 migration guide](docs/v4.md) before replacing an existing deployment.
+
 ### Changed
 - Ubuntu now requires an SSH public key. Pass a local `.pub` path to `-LinuxSshPublicKeyPath` or supply the path at the prompt. Direct Bicep callers must provide `linuxSshPublicKey`.
 - The flow log storage account denies network access by default and allows trusted Azure services.
@@ -28,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Missing Linux audit telemetry** - fresh Ubuntu deployments previously provided Sysmon telemetry but did not install the Linux audit stack, leaving `auditd`/`auditctl`-based telemetry unavailable.
 - **Sysmon bootstrap validation** - the installer now fails when required telemetry services are not active instead of masking service startup failures.
+
+## [3.0.0]
 
 ### Added
 - **Components declare their prerequisites** - `Requires` entries in the component table let `-Action Test` and `-WhatIf` report `skip (needs choco (from Chocolatey))` instead of a bare `absent`. The check probes the capability (is git on PATH?) rather than the providing component's completeness, so a git or Python installed by other means is not reported as blocked. Reporting only: the checks inside each Install remain the real gate.

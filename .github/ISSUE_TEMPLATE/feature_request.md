@@ -19,4 +19,4 @@ How do you think this should work?
 Any other approaches you've thought about.
 
 ## Additional Context
-Any other relevant information, screenshots, or examples.
+Describe any impact on existing deployments or automation. Redact secrets and identifying details from examples and screenshots.

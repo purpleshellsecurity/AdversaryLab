@@ -1,0 +1,17 @@
+AdversaryLab v4.0.0
+
+Extract the entire archive into a new folder. Open README.md and read
+Prerequisites, Cost Controls and Cleanup before deploying billable resources.
+If you have a v3 lab, read docs/v4.md first. Keep your old access until you
+have verified both new logins.
+
+Run PowerShell 7 from the folder containing adversary_lab_deploy.ps1.
+Use the Quick Start in README.md. Save your Windows password privately.
+Give the script only the path to your Ubuntu public key (.pub). Keep the
+private key outside this folder. Optional guest scripts run separately.
+
+Review the subscription, public IP, resource group and SSH fingerprint
+before confirming. Verify each source in the new workspace. When finished,
+follow Cleanup, including settings outside the lab group.
+
+https://github.com/purpleshellsecurity/AdversaryLab/releases/tag/v4.0.0

@@ -1,31 +1,37 @@
-# Azure Entra and Activity Logs Reference
+# Azure and Microsoft Entra log reference
 
-This document provides a comprehensive overview of Azure Entra audit logs and Azure Activity logs available through diagnostic settings.
-## Azure Entra (Identity) Audit Logs
+Use the table name in the workspace query editor. An Azure diagnostic category, a product name and a Log Analytics table can have different names. Use the [v4 architecture](../img/AdversaryLab-Architecture.png) for this release. Older diagrams in this repository illustrate previous designs and use shorthand labels.
 
-Azure Entra provides various log categories that capture identity and access management activities. These logs are essential for security monitoring, compliance, and troubleshooting identity-related issues.
+## What the deployment collects
 
-| Log Type | Description | Primary Use Cases |
-|----------|-------------|-------------------|
-| **AuditLogs** | Records all logged activities and changes in Azure Entra ID including user/group management, application changes, and policy updates | Track administrative changes, compliance auditing, change management, security investigations |
-| **SignInLogs** | Interactive user sign-in events to Azure Entra ID applications and services | Monitor user authentication patterns, detect suspicious sign-ins, troubleshoot access issues, conditional access analysis |
-| **NonInteractiveUserSignInLogs** | Non-interactive sign-ins including service accounts, refresh tokens, and programmatic authentication | Track automated sign-ins, service account activity, token refresh patterns, application authentication flows |
-| **ServicePrincipalSignInLogs** | Service principal and application sign-in events for app-to-app authentication | Monitor application authentication, API access patterns, service-to-service authentication, OAuth flows |
-| **ManagedIdentitySignInLogs** | Azure managed identity sign-in events and authentication activities | Track managed identity usage, troubleshoot Azure resource authentication, monitor system-assigned and user-assigned identities |
-| **ProvisioningLogs** | User provisioning and deprovisioning activities including SCIM operations | Monitor identity lifecycle management, troubleshoot provisioning issues, track automated user management |
-| **ADFSSignInLogs** | Sign-ins from Active Directory Federation Services in hybrid environments | Track hybrid identity sign-ins, monitor ADFS authentication, troubleshoot federation issues |
-| **RiskyUsers** | Users flagged as risky by Azure Identity Protection based on behavior analysis | Identity security monitoring, risk-based conditional access policies, security incident response |
-| **UserRiskEvents** | Specific risk events and detections for individual users | Detailed risk analysis, security incident investigation, threat hunting, anomaly detection |
-| **NetworkAccessTrafficLogs** | Traffic flowing through Microsoft Entra Private Access and Internet Access | Zero Trust network access monitoring, application usage tracking, network security analysis |
-| **RiskyServicePrincipals** | Service principals flagged as risky by Identity Protection | Monitor compromised applications and service accounts, automated threat detection for apps |
-| **ServicePrincipalRiskEvents** | Specific risk events detected for service principals and applications | Application security monitoring, investigate suspicious app behavior, automated threat response |
-| **EnrichedOffice365AuditLogs** | Enhanced Office 365 audit events enriched with Entra identity context | Comprehensive Office 365 activity monitoring, identity-aware audit analysis, compliance reporting |
-| **MicrosoftGraphActivityLogs** | Microsoft Graph API usage, calls, and performance metrics | API monitoring, application behavior analysis, performance optimization, throttling analysis |
-| **RemoteNetworkHealthLogs** | Health and connectivity status of remote networks in Global Secure Access | Monitor branch office connectivity, troubleshoot network issues, track remote access performance |
-| **NetworkAccessAlerts** | Security and connectivity alerts from Global Secure Access services | Network security incident response, connectivity issue alerting, policy violation notifications |
-| **NetworkAccessConnectionEvents** | Detailed connection events and session information for network access | Network forensics, connection troubleshooting, user activity tracking, bandwidth analysis |
-| **MicrosoftServicePrincipalSignInLogs** | Microsoft first-party service principal sign-in events (Preview) | Monitor Microsoft service authentication, track system service activity, troubleshoot service connectivity |
-| **AzureADGraphActivityLogs** | Legacy Azure AD Graph API usage and activity (being deprecated) | Legacy API monitoring, migration tracking to Microsoft Graph, historical analysis |
+| Scope | Configuration | Workspace table | First check |
+|---|---|---|---|
+| Both VMs | Azure Monitor Agent | `Heartbeat` | Match each VM resource ID and time. |
+| Windows | Event channels selected by the Windows DCR | `Event` | Check EventLog, Source and EventID. Security events on this path land in Event. |
+| Windows | Performance counters | `Perf` | Inspect ObjectName and CounterName. |
+| Ubuntu | All Syslog facilities and severities | `Syslog` | Match Computer, ProcessName and SyslogMessage. |
+| Subscription | Activity Log export enabled by default | `AzureActivity` | Match SubscriptionId, ResourceGroup, OperationNameValue and ActivityStatusValue. |
+| VNet | Flow log to storage, Traffic Analytics enabled by default | `NTANetAnalytics` | Match FlowLogResourceId and time. Raw flow logs stay in storage. |
+
+Sysmon installation is optional. Check the guest first and then verify the event in `Event` or `Syslog`. The deployment's health checks do not validate every source. See [delivery checks](../README.md#verify-end-to-end-telemetry).
+
+## Microsoft Entra ID
+
+Configure the tenant export separately. Select only categories required by your exercise and allowed by your tenant and license. Confirm the destination workspace before generating a test event.
+
+| Diagnostic category | Query table | Evidence |
+|---|---|---|
+| AuditLogs | `AuditLogs` | Directory changes, initiator, target objects and result |
+| SignInLogs | `SigninLogs` | Interactive user authentication |
+| NonInteractiveUserSignInLogs | `AADNonInteractiveUserSignInLogs` | Background authentication on behalf of users |
+| ServicePrincipalSignInLogs | `AADServicePrincipalSignInLogs` | Application authentication |
+| ManagedIdentitySignInLogs | `AADManagedIdentitySignInLogs` | Azure managed identity authentication |
+| ProvisioningLogs | `AADProvisioningLogs` | Provisioning operations and outcomes |
+| MicrosoftGraphActivityLogs | `MicrosoftGraphActivityLogs` | Microsoft Graph requests and responses |
+
+For a directory change, compare the operation, target object ID, initiator, result and UTC time with the tenant audit record. A role assignment at subscription or resource group scope is an Azure control-plane operation. Look in AzureActivity for that change.
+
+See [Microsoft Entra diagnostic settings](https://learn.microsoft.com/entra/identity/monitoring-health/howto-configure-diagnostic-settings) and the [Azure Monitor table reference](https://learn.microsoft.com/azure/azure-monitor/reference/tables-index) for additional categories, including risk, federation and network access.
 
 ## Azure Activity Logs (Resource/Subscription Level)
 
@@ -42,27 +48,6 @@ Azure Activity Logs capture control plane operations and events at the Azure res
 | **Autoscale** | Azure autoscale operations, scaling decisions, and capacity adjustments | Performance optimization, cost management, capacity planning, scaling effectiveness analysis |
 | **ResourceHealth** | Resource-specific health events, availability status, and degradation alerts | Resource availability monitoring, proactive troubleshooting, maintenance planning, SLA monitoring |
 
-## Log Categories Overview
+## Check the destination
 
-### Entra Logs Focus Areas
-- **Identity and Access Management**: User authentication, authorization, and identity lifecycle
-- **Security Posture**: Risk detection, conditional access, identity protection
-- **Application Access**: Service principal authentication, API usage patterns
-- **Network Access**: Global Secure Access (GSA) traffic, remote network health
-- **Compliance**: Audit trails, provisioning activities, administrative changes
-
-### Activity Logs Focus Areas  
-- **Resource Management**: Infrastructure changes, policy compliance, governance
-- **Operational Health**: Service availability, performance monitoring, recommendations
-- **Cost Management**: Resource optimization, scaling decisions, advisor recommendations
-- **Security Operations**: Security alerts, policy enforcement, compliance monitoring
-
-## Configuration and Routing
-
-Both Entra and Activity logs are configured through **Azure Diagnostic Settings** and can be routed to multiple destinations:
-
-### Supported Destinations
-- **Log Analytics Workspace**: For advanced querying with KQL (Kusto Query Language)
-- **Azure Storage Account**: For long-term retention and compliance archival
-- **Azure Event Hub**: For real-time streaming to external systems
-- **Partner Solutions**: Integration with third-party SIEM and monitoring tools
+Open the subscription Activity Log export and compare its workspace resource ID with the lab. Use the tenant's own diagnostic settings for identity logs. Follow the VM's DCR association for operating system events. For VNet traffic, inspect both the storage destination and the Traffic Analytics workspace. Record the test time and source ID before checking delivery. Preserve shared settings during [cleanup](../README.md#cleanup).

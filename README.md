@@ -1,29 +1,16 @@
-# Adversary Lab - Azure Detection Engineering Environment
+# AdversaryLab v4.0.0 | Azure detection engineering
 
-AdversaryLab is a dual-endpoint Azure security lab for practicing detection engineering, threat hunting, adversary emulation, and security monitoring with Microsoft Sentinel and Log Analytics.
+Deploy Windows 11 Pro and Ubuntu 24.04 LTS into a dedicated Azure lab. Both endpoints send telemetry to one Log Analytics workspace with Microsoft Sentinel enabled. The default deployment also exports the subscription Activity Log and enables VNet flow logs with Traffic Analytics.
 
-The lab deploys both a Windows 11 endpoint and an Ubuntu 24.04 LTS endpoint, connects each to Azure Monitor Agent (AMA), and sends Windows event telemetry and Linux syslog into a shared Log Analytics workspace.
+**Coming from v3?** Read the [migration guide](docs/v4.md) before running the script. Ubuntu requires an SSH key. You supply and save the Windows password. The storage firewall now restricts direct blob access.
 
-## Overview
+[Prerequisites](#prerequisites) · [Quick start](#quick-start) · [Verify delivery](#verify-end-to-end-telemetry) · [Troubleshooting](docs/v4.md#troubleshooting) · [Cleanup](#cleanup)
 
-AdversaryLab includes:
-
-- **Windows 11 Pro VM** with Azure Monitor Agent
-- **Ubuntu 24.04 LTS VM** with Azure Monitor Agent
-- **Microsoft Sentinel** enabled on the shared Log Analytics workspace
-- **Separate Windows and Linux Data Collection Rules (DCRs)**
-- **Windows event collection** for Security, PowerShell, Defender, System, and Sysmon channels
-- **Linux Syslog collection** for operating system and Sysmon for Linux events
-- **Azure Activity Logs**
-- **VNet Flow Logs** with Traffic Analytics
-- **Network Security Group controls** restricting RDP and SSH to your public IP
-- **Blue Team tooling** for Windows Sysmon, PowerShell logging, and audit policy
-- **Sysmon for Linux bootstrap**
-- **Optional Red Team tooling** for Azure and Entra ID security testing
+Use a dedicated subscription. The lab creates billable resources and public IPs. Its subscription diagnostic setting can send activity from unrelated resource groups to the lab workspace. Review access and [cost controls](#cost-controls) before you deploy.
 
 ## Architecture
 
-![AdversaryLab dual-endpoint Azure architecture](./img/AdversaryLab-Architecture.png)
+![AdversaryLab dual-endpoint Azure architecture](img/AdversaryLab-Architecture.png)
 
 The lab uses a shared virtual network and Log Analytics workspace with separate Windows and Linux collection paths. Data Collection Rules configure each Azure Monitor Agent; endpoint telemetry is then delivered to Log Analytics, where Microsoft Sentinel provides detection, investigation, and hunting. Azure Activity and VNet Flow Logs add subscription and network telemetry.
 
@@ -31,38 +18,17 @@ Both endpoints share the same virtual network and NSG. RDP (3389) and SSH (22) a
 
 ## Repository Structure
 
-```text
-adversary-lab/
-├── README.md
-├── CONTRIBUTING.md
-├── CHANGELOG.md
-├── adversary_lab_deploy.ps1
-├── main.bicep
-├── main_subscription.bicep
-│
-├── img/
-│   └── AdversaryLab-Architecture.svg
-│
-├── modules/
-│   ├── networking.bicep
-│   ├── storage.bicep
-│   ├── log_analytics.bicep
-│   ├── vm.bicep
-│   ├── linux_vm.bicep
-│   ├── vm_monitoring.bicep
-│   ├── linux_vm_monitoring.bicep
-│   ├── sentinel.bicep
-│   ├── network_monitoring.bicep
-│   └── network_monitoring_flowlog.bicep
-│
-├── scripts/
-│   ├── AdversaryLab-BlueTeam.ps1
-│   ├── AdversaryLab-RedTeam.ps1
-│   └── Install-SysmonLinux.sh
-│
-└── cheatsheets/
-    └── Azure_Log_Reference.md
-```
+| Path | Purpose |
+|---|---|
+| [adversary_lab_deploy.ps1](adversary_lab_deploy.ps1) | Interactive PowerShell entry point |
+| [main.bicep](main.bicep), [modules](modules/) | Resources in the lab group |
+| [main_subscription.bicep](main_subscription.bicep) | Subscription Activity Log export |
+| [network_monitoring.bicep](modules/network_monitoring.bicep) | Subscription deployment targeting NetworkWatcherRG |
+| [scripts](scripts/) | Optional endpoint configuration and local tests |
+| [Log reference](cheatsheets/Azure_Log_Reference.md) | Log sources, destinations and collection scope |
+| [Contributing](CONTRIBUTING.md), [tests](tests/) | Local validation and release checks |
+
+The architecture image shows optional Sysmon tooling. The deployer installs AMA and configures collection. Install Sysmon separately if a lesson needs it. Entra diagnostic settings, analytics rules and incidents are separate exercises.
 
 ## What Gets Deployed
 
@@ -98,7 +64,7 @@ Linux events are sent to the Log Analytics `Syslog` table.
 ### Shared services
 
 - Log Analytics workspace
-- Microsoft Sentinel
+- Microsoft Sentinel and the [solution catalog](modules/sentinel.bicep). Verify connector configuration and incoming records separately.
 - Azure Activity diagnostic logs
 - VNet Flow Logs
 - Storage account for flow logs
@@ -110,20 +76,21 @@ Linux events are sent to the Log Analytics `Syslog` table.
 
 ### Required software
 
+Run PowerShell 7 on the computer you will use for SSH and RDP. The installation examples use Windows. On other platforms, install the same tools and an RDP client. Verify the standalone Bicep executable is on your PATH.
+
 | Software | Installation |
 |---|---|
 | PowerShell 7 | `winget install --id Microsoft.PowerShell --source winget` |
 | Azure PowerShell (Az) | `Install-Module -Name Az -Repository PSGallery -Force` |
-| VS Code | `winget install -e --id Microsoft.VisualStudioCode` |
-| Git | `winget install Git.Git` |
+| Git (only for cloning) | `winget install Git.Git` |
 | OpenSSH client | Verify that `ssh` and `ssh-keygen` are on your PATH. |
 | Bicep CLI | `winget install -e --id Microsoft.Bicep` |
 
 ### Azure requirements
 
-- Azure subscription
-- Contributor-equivalent permissions for the resources being deployed
-- Permission to create subscription-scope diagnostic settings and flow-log resources
+- A lab subscription and a region with quota for both VM families, public IPs and the required images. Confirm Windows client licensing eligibility before deployment.
+- Permissions to create the group and deploy its resources, onboard Sentinel, run VM commands and query the workspace. Review subscription deployments, diagnostic settings, Network Watcher and budget permissions with your administrator. Access confined to the lab group cannot complete the defaults.
+- Record existing subscription diagnostic settings and regional flow logs before deployment. See [cleanup](#cleanup) for the inventory commands.
 - Valid notification email if budget/shutdown notifications are enabled
 
 ### Network requirements
@@ -137,12 +104,24 @@ Linux events are sent to the Log Analytics `Syslog` table.
 
 ### 1. Get the deployment files
 
-If you have a deployment ZIP, extract it and open the folder containing `adversary_lab_deploy.ps1`, `main.bicep`, `main_subscription.bicep` and `modules/`. Otherwise, clone the repository.
+Download **Source code (zip)** from the [v4.0.0 release](https://github.com/purpleshellsecurity/AdversaryLab/releases/tag/v4.0.0) and extract the entire folder. Open PowerShell in the folder containing the script and templates. A course-only ZIP may omit optional scripts. Use the full release for those sections.
+
+Alternatively, clone the release tag.
 
 ```powershell
-git clone https://github.com/purpleshellsecurity/AdversaryLab.git
-cd AdversaryLab
+git clone --branch v4.0.0 --depth 1 https://github.com/purpleshellsecurity/AdversaryLab.git
+Set-Location AdversaryLab
 ```
+
+Check the files and commands before spending anything.
+
+```powershell
+Get-Command ssh, ssh-keygen, bicep, Connect-AzAccount, New-AzResourceGroupDeployment -ErrorAction Stop
+Get-Item ./main.bicep, ./main_subscription.bicep, ./modules/network_monitoring.bicep -ErrorAction Stop
+Get-Command ./adversary_lab_deploy.ps1 -Syntax
+```
+
+Stop if the syntax lacks `-LinuxSshPublicKeyPath`. Extract v4 into an empty folder.
 
 ### 2. Deploy the lab
 
@@ -160,14 +139,20 @@ Keep the private key on your computer. Pass only the **.pub** file path to the d
 In PowerShell 7, confirm your Azure context and review the subscription and resource group before approving changes. The deployment creates billable resources.
 
 ```powershell
-Connect-AzAccount -Tenant '<TENANT_ID>' -Subscription '<SUBSCRIPTION_ID>'
-Get-AzContext
-./adversary_lab_deploy.ps1 -LinuxSshPublicKeyPath "$HOME/.ssh/adversarylab.pub"
+$tenant = Read-Host 'Lab tenant ID'
+$sub = Read-Host 'Lab subscription ID'
+Connect-AzAccount -Tenant $tenant -Subscription $sub
+Get-AzContext | Format-List Account, Tenant, Subscription
+$pub = "$HOME/.ssh/adversarylab.pub"
+ssh-keygen -lf $pub
+./adversary_lab_deploy.ps1 -SubscriptionId $sub -LinuxSshPublicKeyPath $pub
 ```
+
+Use a new dedicated group. Compare the subscription, both VM sizes, SSH fingerprint and your public IPv4 address before confirming. The deployer offers IP detection through ipify. Supply `-MyIP` to skip that lookup. Cloud Shell and VPN addresses may differ from your workstation. Answer **n** if anything is wrong.
 
 The default prefix remains `adversarylab` followed immediately by a stable four-character suffix. For a custom `-NamePrefix`, use one or more ASCII letters or digits. A pinned `-ResourceSuffix` takes 3–6 letters or digits. Together they can contain up to 55 characters. The deployer rejects invalid names before creating the resource group.
 
-The deployment script prompts for any missing inputs:
+The script prompts for missing inputs and offers notification settings.
 
 - Resource group
 - Azure region
@@ -176,7 +161,7 @@ The deployment script prompts for any missing inputs:
 - Public IP allowed through the NSG
 - Optional notification email
 
-The deployment creates both endpoints and prints:
+After provisioning, the summary includes the following.
 
 - Windows VM name and public IP
 - Linux VM name and public IP
@@ -184,7 +169,7 @@ The deployment creates both endpoints and prints:
 - SSH command
 - Log Analytics workspace
 - Network security group name and resource ID
-- Sentinel link
+- Workspace overview link labeled Sentinel URL. Confirm Sentinel onboarding separately.
 
 The deployment outputs `nsgName` and `nsgId` identify the network security group. If your lab setup asks for `nsgResourceId`, use the full `nsgId` and verify that it belongs to your lab resource group.
 
@@ -195,17 +180,25 @@ The deployment outputs `nsgName` and `nsgId` identify the network security group
 
 ### Windows
 
+Use the Windows public IP and the administrator name you entered. Start Remote Desktop on Windows or use your RDP client. Sign in with the saved Windows password and verify the VM name. An open port alone does not prove sign-in.
+
 ```text
 mstsc /v:<WINDOWS_PUBLIC_IP>
 ```
 
 ### Linux
 
+From the Ubuntu VM's **Run command** pane, use RunShellScript to read the host fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Compare that fingerprint with the host key shown by SSH. If it differs, stop and verify the VM and IP. Your personal key fingerprint is separate.
+
 ```bash
-ssh -i "$HOME/.ssh/adversarylab" <ADMIN_USERNAME>@<LINUX_PUBLIC_IP>
+ssh -o HostKeyAlgorithms=ssh-ed25519 -o IdentitiesOnly=yes -i "$HOME/.ssh/adversarylab" <ADMIN_USERNAME>@<LINUX_PUBLIC_IP>
 ```
 
+A local passphrase unlocks the private key. Ubuntu account passwords are disabled. In the guest, run `hostname` and compare it with the VM's computer name, which may differ from its resource name.
+
 ## Windows Blue Team Setup
+
+For these optional steps, copy the release's `scripts` folder to the Windows guest and open an elevated PowerShell session in its parent directory. Review the scripts before running them.
 
 `AdversaryLab-BlueTeam.ps1` manages:
 
@@ -278,7 +271,7 @@ Do not treat this condition as an Azure Monitor or DCR failure. Verify Sysmon lo
 
 The Linux installer supports Ubuntu 24.04 and 22.04. Ubuntu 24.04 is the validated lab image.
 
-Copy or execute `scripts/Install-SysmonLinux.sh` on the Linux VM as root.
+Run `scripts/Install-SysmonLinux.sh` on the Linux VM as root. The Azure Run Command example runs from the extracted release on your signed-in workstation.
 
 Example through Azure Run Command:
 
@@ -294,7 +287,8 @@ The script installs:
 
 - Microsoft package repository
 - `sysinternalsebpf`
-- `sysmonforlinux`
+- `sysmonforlinux` with a lab configuration
+- `auditd` and `audispd-plugins`
 
 It then enables the `sysmon` systemd service and prints recent local Sysmon events.
 
@@ -306,16 +300,31 @@ journalctl -u sysmon --no-pager -n 20
 grep -i sysmon /var/log/syslog | tail -n 20
 ```
 
+For an optional local test, review and copy [Test-LinuxTelemetry.sh](scripts/Test-LinuxTelemetry.sh) to the disposable Linux VM. Confirm `/tmp/adversarylab-linux-telemetry` is unused before running `sudo bash ./Test-LinuxTelemetry.sh`. The test removes that directory on exit. Local audit records require their own collection path if you need them in Log Analytics.
+
 Sysmon for Linux writes XML-formatted events through syslog. AMA then forwards those records through the Linux DCR into the Log Analytics `Syslog` table.
 
 ## Verify End-to-End Telemetry
+
+Run each check in the lab workspace. Substitute the full Azure VM IDs from the deployment outputs (`vmResourceId` and `linuxVmResourceId`). Use a time range covering the test. Confirm that the last record is newer than the action you are verifying.
+
+### Both agents
+
+```kusto
+Heartbeat
+| where TimeGenerated > ago(30m)
+| where _ResourceId in~ ("<WINDOWS_VM_ID>", "<LINUX_VM_ID>")
+| summarize LastSeen=max(TimeGenerated) by _ResourceId, Computer
+```
+
+Expect a recent row for each VM. Check event delivery separately.
 
 ### Windows base events
 
 ```kusto
 Event
 | where TimeGenerated > ago(30m)
-| where _ResourceId has "<WINDOWS_VM_NAME>"
+| where _ResourceId =~ "<WINDOWS_VM_ID>"
 | summarize Count=count(), LastSeen=max(TimeGenerated)
 ```
 
@@ -324,7 +333,7 @@ Event
 ```kusto
 Event
 | where TimeGenerated > ago(30m)
-| where _ResourceId has "<WINDOWS_VM_NAME>"
+| where _ResourceId =~ "<WINDOWS_VM_ID>"
 | where Source == "Microsoft-Windows-Sysmon"
 | summarize Count=count(), LastSeen=max(TimeGenerated)
 ```
@@ -334,7 +343,7 @@ Event
 ```kusto
 Syslog
 | where TimeGenerated > ago(30m)
-| where _ResourceId has "<LINUX_VM_NAME>"
+| where _ResourceId =~ "<LINUX_VM_ID>"
 | summarize Count=count(), LastSeen=max(TimeGenerated)
 ```
 
@@ -343,7 +352,7 @@ Syslog
 ```kusto
 Syslog
 | where TimeGenerated > ago(30m)
-| where _ResourceId has "<LINUX_VM_NAME>"
+| where _ResourceId =~ "<LINUX_VM_ID>"
 | where ProcessName =~ "sysmon"
 | summarize Count=count(), LastSeen=max(TimeGenerated)
 ```
@@ -353,8 +362,9 @@ Syslog
 ```kusto
 Syslog
 | where TimeGenerated > ago(30m)
+| where _ResourceId =~ "<LINUX_VM_ID>"
 | where ProcessName =~ "sysmon"
-| where SyslogMessage has "<EventID>"
+| where SyslogMessage contains "<EventID>"
 | extend EventID = toint(extract(@"<EventID>(\d+)</EventID>", 1, SyslogMessage))
 | extend User = extract(@"<Data Name=""User"">([^<]+)</Data>", 1, SyslogMessage)
 | extend Image = extract(@"<Data Name=""Image"">([^<]+)</Data>", 1, SyslogMessage)
@@ -369,8 +379,22 @@ Syslog
 ```kusto
 AzureActivity
 | where TimeGenerated > ago(1h)
+| where SubscriptionId =~ "<SUBSCRIPTION_ID>" and ResourceGroup =~ "<LAB_GROUP>"
 | summarize Count=count(), LastSeen=max(TimeGenerated)
 ```
+
+### VNet flow logs
+
+Generate a connection to your own lab VM and record the UTC time. In Network Watcher, confirm the VNet ID, destination storage account and Traffic Analytics workspace. Look for a new blob under `insights-logs-flowlogflowevent` from an authorized network path. The template sets a ten-minute processing interval. Allow additional ingestion time.
+
+```kusto
+NTANetAnalytics
+| where TimeGenerated > ago(2h)
+| where FlowLogResourceId endswith "/<FLOW_LOG_NAME>"
+| summarize Records=count(), LastSeen=max(TimeGenerated) by FlowLogResourceId
+```
+
+A missing table or empty result leaves delivery unverified. Check the [Traffic Analytics schema](https://learn.microsoft.com/azure/network-watcher/traffic-analytics-schema) and the flow log's workspace before retrying. The deployer does not test this table.
 
 > [!NOTE]
 > Azure Monitor ingestion is asynchronous. A DCR, DCR association, and running AMA prove configuration state; the queries above prove data-plane delivery. Initial heartbeat or event ingestion can lag behind resource deployment.
@@ -406,7 +430,7 @@ To add them manually:
 3. Create a diagnostic setting
 4. Select the desired logs, such as:
    - `AuditLogs`
-   - `SignInLogs`
+   - `SignInLogs` (query `SigninLogs`)
    - `MicrosoftGraphActivityLogs`
 5. Send them to the AdversaryLab Log Analytics workspace
 
@@ -427,10 +451,12 @@ Defaults:
 | Linux VM | `Standard_B2s` |
 | Auto-shutdown | 23:30 Eastern |
 | Log Analytics retention | 30 days |
-| Budget amount | $50 monthly |
+| Budget amount | 50 units of billing currency per month for the lab group, only with an email |
 | Budget notification | 80% of configured budget |
 
-Actual Azure cost depends heavily on region, runtime, and Log Analytics ingestion volume. The Linux DCR currently collects all syslog facilities and severities, and Windows PowerShell module logging is configured broadly, so telemetry volume should be reviewed if the lab is left running for long periods.
+The optional shutdown email applies to Windows only. Both machines have shutdown schedules by default. A budget sends alerts and does not cap spending. Deallocate both VMs between sessions and check disks, public IPs, storage and ingestion charges.
+
+Actual Azure cost depends heavily on region, runtime, and Log Analytics ingestion volume. The Linux DCR currently collects all syslog facilities and severities, and the optional Windows tooling can enable broad PowerShell module logging, so telemetry volume should be reviewed if the lab is left running for long periods.
 
 Use the Azure Pricing Calculator for current pricing rather than relying on a static monthly estimate.
 
@@ -446,15 +472,34 @@ Use the Azure Pricing Calculator for current pricing rather than relying on a st
 
 ## Cleanup
 
-Most lab resources are deployed into the selected resource group.
-
-Delete the resource group when finished:
+Before deployment and again before removal, check the subscription and list shared settings. Replace the region with the one you used. Save the original names privately.
 
 ```powershell
-Remove-AzResourceGroup -Name '<RESOURCE_GROUP>'
+Get-AzContext
+$region = Read-Host 'Azure region name, for example eastus'
+Get-AzSubscriptionDiagnosticSetting | Format-Table Name, WorkspaceId
+Get-AzNetworkWatcherFlowLog -NetworkWatcherName "NetworkWatcher_$region" -ResourceGroupName NetworkWatcherRG |
+    Format-Table Name, TargetResourceId, StorageId
 ```
 
-Network Watcher resources may exist in `NetworkWatcherRG` and may require separate cleanup if they are no longer needed.
+If no watcher exists yet, record that and check again after deployment. If a lookup fails for permissions, get help verifying ownership before deletion.
+
+1. Save evidence and compare the lab group's inventory with the resources you created. This also applies after a failed deployment.
+2. In the subscription Activity Log diagnostic settings, match the new `AzureActivity-Sentinel-…` entry to the **full lab workspace ID**. Remove only the dedicated export you created. Review any separate Entra export the same way. Preserve shared destinations.
+3. In Network Watcher → Flow logs, match the new `<vnet-name>-flowlog` by **target VNet ID and storage account ID**. Delete only that flow log. Leave the watcher and `NetworkWatcherRG` in place.
+4. Once every resource in the dedicated group is disposable, review the preview, then run the removal command separately and confirm the exact group.
+
+```powershell
+$group = Read-Host 'Dedicated lab group name'
+Get-AzResource -ResourceGroupName $group | Format-Table Name, ResourceType
+Remove-AzResourceGroup -Name $group -WhatIf
+```
+
+```powershell
+Remove-AzResourceGroup -Name $group -Confirm
+```
+
+Verify the group disappears, repeat the shared settings inventory and compare it to your baseline. Check Cost Management again when billing data updates. Retire a lab-only key only after confirming no other VM depends on it.
 
 ## Contributing
 
@@ -478,7 +523,7 @@ Useful contribution areas include:
 - [Windows security auditing](https://learn.microsoft.com/windows/security/threat-protection/auditing/security-auditing-overview)
 
 > [!NOTE]
-> Ready to start building detections? Join [Adversary Lab](https://www.skool.com/adversary-lab-community/about).
+> Ready to start building detections? Join [Adversary Lab](https://www.skool.com/adversarylab/about).
 
 ## License
 

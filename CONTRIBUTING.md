@@ -125,38 +125,55 @@ Example: `network_monitoring.bicep` deploys to NetworkWatcherRG, so it's called 
 
 ## Scripts Guidelines
 
-Scripts in `/scripts` run on the deployed VM, not during infrastructure deployment.
+The optional scripts run inside the appropriate guest after infrastructure deployment. Review them before use.
 
 ### Script Organization
 - `AdversaryLab-BlueTeam.ps1` owns Windows defensive tooling lifecycle with `-Action Install|Remove|Test`.
 - `AdversaryLab-RedTeam.ps1` owns offensive-tool lifecycle with the same action model.
-- `Install-SysmonLinux.sh` bootstraps Sysmon for Linux on the Ubuntu endpoint.
+- `Install-SysmonLinux.sh` bootstraps Sysmon for Linux and auditd on the Ubuntu endpoint.
+- `Test-LinuxTelemetry.sh` exercises local collection on a disposable Linux guest. Verify workspace ingestion separately.
 
 ### Script Standards
 - Include comment-based help (`.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER`, `.EXAMPLE`)
 - Support `-WhatIf` for destructive operations
-- Require admin: `#Requires -RunAsAdministrator`
+- Require administrator access for changes inside Windows guests. Keep local validation runnable without elevation.
 - Use consistent status output functions
 
 ## Testing Changes
 
-1. **Validate Bicep syntax:**
-   ```powershell
-   az bicep build --file main.bicep
-   ```
+From the repository root, run these checks in PowerShell 7 with standalone Bicep and OpenSSH on PATH. The tests read compiled JSON next to the modules. Keep generated JSON out of commits.
 
-2. **What-if deployment:**
-   ```powershell
-   New-AzResourceGroupDeployment -ResourceGroupName "test-rg" `
-     -TemplateFile main.bicep -WhatIf
-   ```
+```powershell
+$templates = Get-Item ./main.bicep, ./main_subscription.bicep
+$templates += Get-ChildItem ./modules/*.bicep
+foreach ($file in $templates) {
+    bicep build $file.FullName
+    if ($LASTEXITCODE) { throw "Build failed for $file" }
+}
+./tests/Test-DeploymentInputs.ps1
+if ($LASTEXITCODE) { throw 'Deployment input test failed' }
+```
 
-3. **Test in isolated subscription** before submitting PR
+For an Azure preview, use an existing disposable group after checking your Az context. Supply a dedicated public key and the single management IPv4 address. This preview covers only group scope.
 
-## Pull Request Checklist
+```powershell
+$preview = @{
+    ResourceGroupName = Read-Host 'Test group'
+    TemplateFile = './main.bicep'
+    adminUsername = Read-Host 'Lab username'
+    adminPassword = Read-Host 'Windows password' -AsSecureString
+    linuxSshPublicKey = (Get-Content "$HOME/.ssh/adversarylab.pub" -Raw).Trim()
+    myIP = Read-Host 'Management IPv4'
+}
+New-AzResourceGroupDeployment @preview -WhatIf
+Remove-Variable preview
+```
 
-- [ ] Module placed in correct layer
-- [ ] Dependencies explicitly passed as parameters (not hardcoded)
-- [ ] Outputs added for values other modules/users need
-- [ ] README updated if user-facing behavior changes
-- [ ] Tested deployment end-to-end
+## Pull request and release checklist
+
+- [ ] Keep module dependencies explicit. Document new inputs, outputs and scope in the README and [migration guide](docs/v4.md).
+- [ ] Check the [workflow](.github/workflows/validate.yaml) at the proposed commit. Review the Checkov report separately because the scan uses soft fail.
+- [ ] Follow the [quick start](README.md#quick-start) in an isolated subscription. Verify both logins, NSG outputs, the storage firewall, scoped telemetry and cleanup. Separate pending or untested results from passes.
+- [ ] Check links and examples, update [CHANGELOG.md](CHANGELOG.md) and flag incompatible changes. Exclude secrets and private test results.
+- [ ] After merge, verify main CI and target the tested commit when creating a release. The validation workflow does not publish tags.
+- [ ] Extract the tagged source archive in an empty directory. Confirm the PowerShell entry point, both templates, all modules and optional scripts are present. Test any separate course package against the same revision.
