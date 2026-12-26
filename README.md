@@ -134,7 +134,9 @@ Linux events are sent to the Log Analytics `Syslog` table.
 
 ## Quick Start
 
-### 1. Clone the repository
+### 1. Get the deployment files
+
+If you have a deployment ZIP, extract it and open the folder containing `adversary_lab_deploy.ps1`, `main.bicep`, `main_subscription.bicep` and `modules/`. Otherwise, clone the repository.
 
 ```powershell
 git clone https://github.com/purpleshellsecurity/AdversaryLab.git
@@ -143,9 +145,13 @@ cd AdversaryLab
 
 ### 2. Deploy the lab
 
-Run from PowerShell 7:
+Generate a unique password for the two lab VMs and save it in your password manager before you deploy. Enter it at the secure prompt. If you already have a `SecureString` from a secret store, pass it with `-AdminPassword` to skip that prompt.
+
+In PowerShell 7, confirm your Azure context and review the subscription and resource group before approving changes. The deployment creates billable resources.
 
 ```powershell
+Connect-AzAccount -Tenant '<TENANT_ID>' -Subscription '<SUBSCRIPTION_ID>'
+Get-AzContext
 ./adversary_lab_deploy.ps1
 ```
 
@@ -157,7 +163,6 @@ The deployment script prompts for:
 - Administrator username/password
 - Public IP allowed through the NSG
 - Optional notification email
-- Auto-shutdown settings
 
 The deployment creates both endpoints and prints:
 
@@ -166,12 +171,13 @@ The deployment creates both endpoints and prints:
 - RDP command
 - SSH command
 - Log Analytics workspace
+- Network security group name and resource ID
 - Sentinel link
 
-Credentials are also written to `credentials.txt` in the deployment directory.
+The deployment outputs `nsgName` and `nsgId` identify the network security group. If your lab setup asks for `nsgResourceId`, use the full `nsgId` and verify that it belongs to your lab resource group.
 
-> [!WARNING]
-> `credentials.txt` contains the VM password in plaintext. Record the credentials you need and delete the file.
+> [!IMPORTANT]
+> The deployer no longer generates a password or writes `credentials.txt`. Older files remain on disk. If you used an earlier version, verify that you have the password saved before removing the old file.
 
 ## Connect to the Endpoints
 
@@ -423,7 +429,6 @@ Use the Azure Pricing Calculator for current pricing rather than relying on a st
 - Both endpoints have public IP addresses for lab accessibility
 - This is a security testing environment, not a production reference architecture
 - Offensive tooling should only be installed and used in environments you own or are explicitly authorized to test
-- Delete `credentials.txt` after recording the credentials
 
 ## Cleanup
 
